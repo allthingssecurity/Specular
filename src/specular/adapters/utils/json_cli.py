@@ -59,6 +59,7 @@ class AdapterOptions:
     # Absolute path from --system-prompt-file; each adapter maps it to its
     # CLI's own system-prompt mechanism.
     system_prompt_file: Path | None = None
+    agy_project: str = ""
 
     def cleanup(self) -> None:
         if self.temporary_prompt:
@@ -72,6 +73,7 @@ def parse_options(
     adapter_name: str,
     model_env: str,
     effort_env: str,
+    agy_project_env: str | None = None,
 ) -> AdapterOptions:
     """Parse the common Specular adapter options without reading prompt files."""
     prompt: str | None = None
@@ -79,6 +81,7 @@ def parse_options(
     log_file: str | None = None
     model: str | None = None
     effort: str | None = None
+    agy_project: str | None = None
     resume_state: str | None = None
     system_prompt_file: str | None = None
 
@@ -93,6 +96,8 @@ def parse_options(
             model = arg.removeprefix("--model=")
         elif arg.startswith("--effort="):
             effort = arg.removeprefix("--effort=")
+        elif arg.startswith("--agy-project="):
+            agy_project = arg.removeprefix("--agy-project=")
         elif arg.startswith("--resume-state="):
             resume_state = arg.removeprefix("--resume-state=")
         elif arg.startswith("--system-prompt-file="):
@@ -108,6 +113,11 @@ def parse_options(
         resolved_effort = ""
     os.environ.pop(model_env, None)
     os.environ.pop(effort_env, None)
+    if agy_project_env is not None:
+        resolved_agy_project = os.environ.get(agy_project_env, "") if agy_project is None else agy_project
+        os.environ.pop(agy_project_env, None)
+    else:
+        resolved_agy_project = ""
 
     if prompt and prompt_file:
         raise AdapterArgumentError(adapter_name, "--prompt and --prompt-file are mutually exclusive")
@@ -154,6 +164,7 @@ def parse_options(
         # symlink state file is rejected rather than silently following it.
         resume_state=Path(resume_state) if resume_state is not None else None,
         system_prompt_file=system_prompt_path,
+        agy_project=resolved_agy_project,
     )
 
 
