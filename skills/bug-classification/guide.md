@@ -52,7 +52,7 @@ For each entry in `confirmed-bugs.md`:
 
 1. Read the entry's Status and its available Description, Trigger scenario, Developer intent investigation, Reproduction result, and Recommendation fields.
 2. If its status is `REPRODUCED`, `ENV_LIMITED`, or `MASKED`, identify the **worst observable consequence** the defect enables under realistic conditions. "Realistic" means: code path is reachable from the system's public interface, faults assumed are within the system's stated fault model, attacker capability (if Byzantine) is within the model's threat model.
-3. For those bugs/findings, match to the rubric and write a 1–2 sentence Reasoning that names the consequence and the conditions under which it appears. For `ENV_LIMITED`, cite the production-impact argument; for `MASKED`, name the mask.
+3. For those bugs/findings, match to the rubric and write a Reasoning of one or two sentences (at most 50 words) that names the consequence and the conditions under which it appears. For `ENV_LIMITED`, cite the production-impact argument; for `MASKED`, name the mask.
 4. For every other status, use Severity `—` and briefly state that the Phase 4 disposition is not severity-bearing. Do not re-decide it.
 
 Do not re-do Phase 4a's investigation. If you find that Phase 4a's Status is wrong, do not change it — note the concern in the Reasoning and leave the Status alone. Phase 4a is the authority on Status; Phase 4b is the authority on Severity.
@@ -68,7 +68,7 @@ Write to `<work_dir>/bug-severity.md` with exactly this structure:
 
 - Total entries: N
 - Reproduced bugs: N
-- Severity-bearing findings: N
+- Masked or environment-limited findings: N
 - Critical: N
 - High: N
 - Medium: N
@@ -89,9 +89,9 @@ Write to `<work_dir>/bug-severity.md` with exactly this structure:
 - **Finding** column: copy the stable finding id from the matching `Finding` table row or `- **Finding ID**:` field.
 - **Status** column: copy the entry's `Status` field verbatim, including an RR suffix or defer reason when present. Categorize it by its leading canonical status token.
 - **Severity** column: one of `Critical` / `High` / `Medium` / `Low` for `REPRODUCED`, `ENV_LIMITED`, and `MASKED`; exactly `—` for every disposition status.
-- **Reasoning** column: for a bug/finding, name the consequence and trigger surface; for a disposition, briefly state why it has no severity. Avoid restating the entry verbatim.
+- **Reasoning** column: for a bug/finding, name the consequence and trigger surface; for a disposition, briefly state why it has no severity. At most 50 words: the table is read by people, and the full analysis is already in `confirmed-bugs.md`. Avoid restating the entry verbatim.
 
-The Summary section at the top is mandatory. `Total entries = Reproduced bugs + Severity-bearing findings + No-severity dispositions`, and `Critical + High + Medium + Low = Reproduced bugs + Severity-bearing findings`.
+The Summary section at the top is mandatory. `Total entries = Reproduced bugs + Masked or environment-limited findings + No-severity dispositions`, and `Critical + High + Medium + Low = Reproduced bugs + Masked or environment-limited findings`.
 
 ## Classification boundaries
 
