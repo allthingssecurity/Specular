@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import FrameType
-from typing import Any, BinaryIO
+from typing import IO, Any
 
 from .event_stream import StreamStatus, stream_events
 from .policy import POLICY_BLOCKED_RC
@@ -320,7 +320,7 @@ class _MonitoredStdout:
 
     def __init__(
         self,
-        pipe: BinaryIO,
+        pipe: IO[bytes],
         process: subprocess.Popen[bytes],
         watchdog: WatchdogConfig,
     ) -> None:

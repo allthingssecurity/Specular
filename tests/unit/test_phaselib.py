@@ -3803,7 +3803,11 @@ class TestRunAgentBlocking(PhaseCase):
             ("72 74 74 74 0", 0, 5),
             # A stalled invocation resumes up to STALL_TIMEOUT_RESUMES (3) times.
             (f"{STALL_TIMEOUT_RC} 0", 0, 2),
-            (f"{STALL_TIMEOUT_RC} {STALL_TIMEOUT_RC} {STALL_TIMEOUT_RC} {STALL_TIMEOUT_RC} {STALL_TIMEOUT_RC}", STALL_TIMEOUT_RC, 4),
+            (
+                f"{STALL_TIMEOUT_RC} {STALL_TIMEOUT_RC} {STALL_TIMEOUT_RC} {STALL_TIMEOUT_RC} {STALL_TIMEOUT_RC}",
+                STALL_TIMEOUT_RC,
+                4,
+            ),
         )
         for codes, expected_rc, invocations in cases:
             with self.subTest(codes=codes):

@@ -181,7 +181,7 @@ def _live_owned_tlc_tasks(work_dir: Path | None, log_path: Path) -> bool:
             src_root = str(SPECULAR_ROOT / "src")
             if src_root not in sys.path:
                 sys.path.insert(0, src_root)
-            from specular import tlc_tasks  # type: ignore[import-not-found, no-redef]
+            from specular import tlc_tasks
         return bool(tlc_tasks.live_owned_tasks(work_dir, log_path))
     except Exception:
         return False
@@ -306,9 +306,7 @@ class _AgyActivityProbe:
         return (tuple(stamps), False)
 
 
-def _build_watchdog(
-    env: Mapping[str, str], log_path: Path, initial_session_id: str | None = None
-) -> WatchdogConfig:
+def _build_watchdog(env: Mapping[str, str], log_path: Path, initial_session_id: str | None = None) -> WatchdogConfig:
     return WatchdogConfig(
         post_result_grace_s=_env_float(env, "SPECULAR_AGY_POST_RESULT_GRACE", DEFAULT_POST_RESULT_GRACE_S),
         eof_exit_grace_s=_env_float(env, "SPECULAR_AGY_EOF_EXIT_GRACE", DEFAULT_EOF_EXIT_GRACE_S),
