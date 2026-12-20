@@ -95,6 +95,7 @@ class RunModelCheckTests(unittest.TestCase):
             "FAKE_JAVA_EXIT",
             "FAKE_JAVA_PID",
             "SPECULAR_TLC_AUTO_WORKERS",
+            "STATEHOUND_EVERYSTATE",
         ):
             env.pop(name, None)
         env.update(
@@ -315,6 +316,52 @@ class RunModelCheckTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.java_log.read_text().splitlines()[0], "tlc")
+
+    def test_statehound_uses_tlc_flags_without_java(self) -> None:
+        (self.root / "lib/tla2tools.jar").unlink()
+        (self.bin / "java").rename(self.bin / "statehound")
+        env = self.env(SPECULAR_TLC_BACKEND="statehound", FAKE_JAVA_EXIT="12")
+        result = self.run_wrapper(env, "statehound.log", "-j", "my trace.json")
+        self.assertEqual(result.returncode, 12, result.stdout + result.stderr)
+        self.assertIn("Statehound Model Checking Mode", result.stdout)
+        argv = self.java_log.read_text().splitlines()
+        self.assertEqual(argv[:3], ["-config", str(self.config), str(self.spec)])
+        self.assertIn("-deadlock", argv)
+        self.assertNotIn("-checkpoint", argv)
+        self.assertEqual(argv[argv.index("-dumpTrace") + 1 :][:2], ["json", "my trace.json"])
+
+    def test_statehound_rejects_continue_and_jvm_options(self) -> None:
+        (self.bin / "statehound").symlink_to(self.bin / "java")
+        env = self.env(SPECULAR_TLC_BACKEND="statehound")
+        for options in (("-C",), ("-A",)):
+            result = self.run_wrapper(env, "options.log", *options)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(options[0], result.stdout)
+        self.assertFalse(self.java_log.exists())
+
+    def test_statehound_uses_the_everystate_next_to_it(self) -> None:
+        seen = self.root / "everystate.seen"
+        for directory in (self.root / "lib", self.bin):
+            checker = directory / "statehound"
+            checker.write_text(f'#!/bin/sh\nprintf \'%s\\n\' "$STATEHOUND_EVERYSTATE" > "{seen}"\n')
+            checker.chmod(0o755)
+        engine = self.root / "lib/everystate"
+        engine.write_text("#!/bin/sh\n")
+        engine.chmod(0o755)
+        env = self.env(SPECULAR_TLC_BACKEND="statehound")
+        result = self.run_wrapper(env, "sibling.log")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(seen.read_text().strip(), str(engine))
+
+        # An engine chosen by the user wins, and a binary with no engine next to it uses PATH.
+        own = self.env(SPECULAR_TLC_BACKEND="statehound", STATEHOUND_EVERYSTATE="/opt/es")
+        result = self.run_wrapper(own, "own.log")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(seen.read_text().strip(), "/opt/es")
+        (self.root / "lib/statehound").unlink()
+        result = self.run_wrapper(env, "path.log")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(seen.read_text().strip(), "")
 
     def test_preflight_selected_binary_cannot_fall_back_to_another_checker(self) -> None:
         pinned = self.root / "selected warpspec"

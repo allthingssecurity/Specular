@@ -463,6 +463,16 @@ For WarpSpec, `-m` and `-M` reserve their sum against the shared budget (1G each
 
 With `-C`, inspect the log even after a successful exit. WarpSpec can report one representative trace for many violations of the same invariant. Omit `-C` when requesting a JSON counterexample (`-j`), simulation (`-S`), or checkpointing.
 
+### Statehound
+
+[Statehound](https://github.com/allthingssecurity/statehound) is an experimental backend for model checking and simulation (tested with 0.4.1). It takes TLC's command line and runs the Rust everystate engine, with guided hunters next to the exhaustive search. Put the `statehound` and `everystate` executables on `PATH` or in `lib/` under the [tool directory](#tool-and-data-directories). When `everystate` sits next to the selected `statehound`, Specular uses that one unless `STATEHOUND_EVERYSTATE` is set.
+
+```bash
+specular run mysys --artifact=/path/to/repo --checker=statehound
+```
+
+As with WarpSpec, the run keeps its checker when resumed, implementation trace validation still uses TLC, and errors are reported without switching engines. `-m` and `-M` reserve their sum against the shared budget (1G each by default) and do not cap native memory use. Checkpoints default to off. Statehound does not support `-C` yet, and `-A` requires TLC.
+
 ## Resuming a Run
 
 Use a stable ID when a run may need to be resumed:
