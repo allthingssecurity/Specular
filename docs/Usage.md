@@ -465,15 +465,21 @@ With `-C`, inspect the log even after a successful exit. WarpSpec can report one
 
 ### Statehound
 
-[Statehound](https://github.com/allthingssecurity/statehound) is an experimental backend for model checking and simulation (requires 0.4.2 or later). It takes TLC's command line and runs the Rust everystate engine, with guided hunters next to the exhaustive search. Put the `statehound` and `everystate` executables on `PATH` or together in `lib/` under the [tool directory](#tool-and-data-directories). Statehound runs the `everystate` next to it, else the one on `PATH`; set `STATEHOUND_EVERYSTATE` to choose another.
+[Statehound](https://github.com/allthingssecurity/statehound) is an experimental backend for model checking and simulation. Install Statehound 0.4.2 or later and its `everystate` engine on `PATH` or together in `lib/` under the [tool directory](#tool-and-data-directories). Specular looks for `everystate` beside `statehound` first, then on `PATH`. Set `STATEHOUND_EVERYSTATE` to select a different executable.
 
 ```bash
 specular run mysys --artifact=/path/to/repo --checker=statehound
 ```
 
-As with WarpSpec, the run keeps its checker when resumed, implementation trace validation still uses TLC, and errors are reported without switching engines. The checker version in `run.json` names the engine and its SHA-256, so CI does not reuse results after the engine changes.
+Resuming a run keeps its checker. Implementation trace validation still uses TLC. Specular disables Statehound's local result cache. CI uses the engine SHA-256 recorded in `run.json` to distinguish builds that report the same version.
 
-Each hunter is one more process, and Specular counts it as a worker: 1 hunter with one worker, else 2, or `STATEHOUND_HUNTERS` if set (`0` turns them off). With `-w auto` the hunters share the CPUs with the search, so the check still reserves one worker per CPU. With `-w N` the search uses N workers and the check reserves N plus the hunters. A check that writes a JSON trace (`-j`) or simulates (`-S`) runs no hunters. `-m` and `-M` reserve their sum against the shared budget (1G each by default) and do not cap native memory use. Statehound does not support `-C` or checkpoints (`-k` other than 0) yet, and `-A` requires TLC.
+Statehound can run guided searches (hunters) alongside the exhaustive search. Each hunter counts as one worker. Set `STATEHOUND_HUNTERS` to choose the count or `0` to disable hunters.
+
+- `-w auto` reserves one worker per CPU, including up to two hunters by default. Specular reduces the hunter count as needed to leave at least one worker for exhaustive search, even if you set the count explicitly.
+- `-w N` reserves N search workers plus the hunters. By default, `-w 1` reserves two workers in total and `-w 4` reserves six.
+- JSON traces (`-j`) and simulation (`-S`) use only search workers.
+
+`-m` and `-M` reserve their sum against the shared budget (1G each by default). They do not cap native memory use. Omit `-C` and `-A` and leave checkpoints off (`-k 0`).
 
 ## Resuming a Run
 

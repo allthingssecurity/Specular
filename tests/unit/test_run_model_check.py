@@ -96,6 +96,7 @@ class RunModelCheckTests(unittest.TestCase):
             "FAKE_JAVA_PID",
             "SPECULAR_TLC_AUTO_WORKERS",
             "STATEHOUND_EVERYSTATE",
+            "STATEHOUND_HUNTERS",
         ):
             env.pop(name, None)
         env.update(
@@ -325,6 +326,7 @@ class RunModelCheckTests(unittest.TestCase):
             "#!/bin/sh\n"
             f'printf \'%s\\n\' "$@" > "{self.java_log}"\n'
             f'printf \'%s\\n\' "${{STATEHOUND_HUNTERS-unset}}" > "{seen}"\n'
+            f'printf \'%s\\n\' "$STATEHOUND_CACHE" > "{self.root / "cache.seen"}"\n'
             'exit "${FAKE_JAVA_EXIT:-0}"\n'
         )
         checker.chmod(0o755)
@@ -368,25 +370,48 @@ class RunModelCheckTests(unittest.TestCase):
         self.assertEqual(seen.read_text().strip(), "0")
         self.assertIn("this request workers: 2 ", result.stdout)
 
-        # With -w auto the hunters come out of the CPUs instead of adding to them.
-        (self.bin / "nproc").write_text("#!/bin/sh\necho 6\n")
-        (self.bin / "nproc").chmod(0o755)
-        result = self.run_wrapper(self.env(SPECULAR_TLC_BACKEND="statehound"), "auto.log")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        argv = self.java_log.read_text().splitlines()
-        self.assertEqual(argv[argv.index("-workers") + 1], "4")
-        self.assertEqual(seen.read_text().strip(), "2")
-        self.assertIn("this request workers: 6 ", result.stdout)
-
         bad = self.run_wrapper(self.env(SPECULAR_TLC_BACKEND="statehound", STATEHOUND_HUNTERS="two"), "bad.log")
         self.assertEqual(bad.returncode, 1)
         self.assertIn("STATEHOUND_HUNTERS", bad.stdout)
+
+    def test_statehound_auto_leaves_at_least_one_search_worker(self) -> None:
+        seen = self.fake_statehound()
+        nproc = self.bin / "nproc"
+        for cpus, requested, hunters in ((1, "", 0), (2, "", 1), (6, "", 2), (3, "5", 2), (2, "0", 0)):
+            with self.subTest(cpus=cpus, requested=requested):
+                nproc.write_text(f"#!/bin/sh\necho {cpus}\n")
+                nproc.chmod(0o755)
+                env = self.env(SPECULAR_TLC_BACKEND="statehound", STATEHOUND_HUNTERS=requested)
+                result = self.run_wrapper(env, "auto.log")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                argv = self.java_log.read_text().splitlines()
+                self.assertEqual(argv[argv.index("-workers") + 1], str(cpus - hunters))
+                self.assertEqual(seen.read_text().strip(), str(hunters))
+                self.assertIn(f"this request workers: {cpus} ", result.stdout)
+
+    def test_statehound_counts_hunters_before_admission(self) -> None:
+        seen = self.fake_statehound()
+        env = self.env(SPECULAR_TLC_BACKEND="statehound", SPECULAR_TLC_WORKER_LIMIT="4")
+        denied = self.run_wrapper(env, "denied.log", "-w", "4")
+        self.assertEqual(denied.returncode, 2, denied.stdout + denied.stderr)
+        self.assertIn("aggregate workers would be 6, above 4", denied.stdout)
+        self.assertFalse(seen.exists())
+        accepted = self.run_wrapper(env, "accepted.log", "-w", "2")
+        self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+        self.assertEqual(seen.read_text().strip(), "2")
+
+    def test_statehound_disables_local_cache_across_engine_builds(self) -> None:
+        self.fake_statehound()
+        env = self.env(SPECULAR_TLC_BACKEND="statehound", STATEHOUND_CACHE="shared")
+        result = self.run_wrapper(env, "cache.log", "-w", "1")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((self.root / "cache.seen").read_text().strip(), "off")
 
     def test_statehound_rejects_continue_checkpoints_and_jvm_options(self) -> None:
         self.fake_statehound()
         self.java_log.unlink(missing_ok=True)
         env = self.env(SPECULAR_TLC_BACKEND="statehound")
-        for options in (("-C",), ("-k", "1"), ("-A",)):
+        for options in (("-C",), ("-k", "1"), ("-k", "-1"), ("-k", "bad"), ("-A",)):
             result = self.run_wrapper(env, "options.log", *options)
             self.assertEqual(result.returncode, 1)
             self.assertIn(options[0], result.stdout)
