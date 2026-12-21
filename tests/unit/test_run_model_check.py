@@ -317,51 +317,80 @@ class RunModelCheckTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.java_log.read_text().splitlines()[0], "tlc")
 
+    def fake_statehound(self) -> Path:
+        """A statehound that records its arguments and the hunter count it was given."""
+        seen = self.root / "hunters.seen"
+        checker = self.bin / "statehound"
+        checker.write_text(
+            "#!/bin/sh\n"
+            f'printf \'%s\\n\' "$@" > "{self.java_log}"\n'
+            f'printf \'%s\\n\' "${{STATEHOUND_HUNTERS-unset}}" > "{seen}"\n'
+            'exit "${FAKE_JAVA_EXIT:-0}"\n'
+        )
+        checker.chmod(0o755)
+        return seen
+
     def test_statehound_uses_tlc_flags_without_java(self) -> None:
         (self.root / "lib/tla2tools.jar").unlink()
-        (self.bin / "java").rename(self.bin / "statehound")
+        seen = self.fake_statehound()
         env = self.env(SPECULAR_TLC_BACKEND="statehound", FAKE_JAVA_EXIT="12")
-        result = self.run_wrapper(env, "statehound.log", "-j", "my trace.json")
+        result = self.run_wrapper(env, "statehound.log", "-w", "4", "-j", "my trace.json")
         self.assertEqual(result.returncode, 12, result.stdout + result.stderr)
         self.assertIn("Statehound Model Checking Mode", result.stdout)
         argv = self.java_log.read_text().splitlines()
         self.assertEqual(argv[:3], ["-config", str(self.config), str(self.spec)])
+        self.assertEqual(argv[argv.index("-workers") + 1], "4")
         self.assertIn("-deadlock", argv)
         self.assertNotIn("-checkpoint", argv)
         self.assertEqual(argv[argv.index("-dumpTrace") + 1 :][:2], ["json", "my trace.json"])
+        # A JSON trace turns the hunters off, so only the search workers are reserved.
+        self.assertEqual(seen.read_text().strip(), "0")
+        self.assertIn("this request workers: 4 ", result.stdout)
 
-    def test_statehound_rejects_continue_and_jvm_options(self) -> None:
-        (self.bin / "statehound").symlink_to(self.bin / "java")
+    def test_statehound_reserves_workers_for_its_hunters(self) -> None:
+        seen = self.fake_statehound()
+        for workers, hunters in (("1", "1"), ("4", "2")):
+            result = self.run_wrapper(self.env(SPECULAR_TLC_BACKEND="statehound"), "hunt.log", "-w", workers)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            argv = self.java_log.read_text().splitlines()
+            self.assertEqual(argv[argv.index("-workers") + 1], workers)
+            self.assertEqual(seen.read_text().strip(), hunters)
+            self.assertIn(f"this request workers: {int(workers) + int(hunters)} ", result.stdout)
+
+        # A count set by the user is reserved as given; simulation runs no hunters.
+        own = self.env(SPECULAR_TLC_BACKEND="statehound", STATEHOUND_HUNTERS="3")
+        result = self.run_wrapper(own, "own.log", "-w", "2")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(seen.read_text().strip(), "3")
+        self.assertIn("this request workers: 5 ", result.stdout)
+        result = self.run_wrapper(own, "sim.log", "-w", "2", "-S")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(seen.read_text().strip(), "0")
+        self.assertIn("this request workers: 2 ", result.stdout)
+
+        # With -w auto the hunters come out of the CPUs instead of adding to them.
+        (self.bin / "nproc").write_text("#!/bin/sh\necho 6\n")
+        (self.bin / "nproc").chmod(0o755)
+        result = self.run_wrapper(self.env(SPECULAR_TLC_BACKEND="statehound"), "auto.log")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        argv = self.java_log.read_text().splitlines()
+        self.assertEqual(argv[argv.index("-workers") + 1], "4")
+        self.assertEqual(seen.read_text().strip(), "2")
+        self.assertIn("this request workers: 6 ", result.stdout)
+
+        bad = self.run_wrapper(self.env(SPECULAR_TLC_BACKEND="statehound", STATEHOUND_HUNTERS="two"), "bad.log")
+        self.assertEqual(bad.returncode, 1)
+        self.assertIn("STATEHOUND_HUNTERS", bad.stdout)
+
+    def test_statehound_rejects_continue_checkpoints_and_jvm_options(self) -> None:
+        self.fake_statehound()
+        self.java_log.unlink(missing_ok=True)
         env = self.env(SPECULAR_TLC_BACKEND="statehound")
-        for options in (("-C",), ("-A",)):
+        for options in (("-C",), ("-k", "1"), ("-A",)):
             result = self.run_wrapper(env, "options.log", *options)
             self.assertEqual(result.returncode, 1)
             self.assertIn(options[0], result.stdout)
         self.assertFalse(self.java_log.exists())
-
-    def test_statehound_uses_the_everystate_next_to_it(self) -> None:
-        seen = self.root / "everystate.seen"
-        for directory in (self.root / "lib", self.bin):
-            checker = directory / "statehound"
-            checker.write_text(f'#!/bin/sh\nprintf \'%s\\n\' "$STATEHOUND_EVERYSTATE" > "{seen}"\n')
-            checker.chmod(0o755)
-        engine = self.root / "lib/everystate"
-        engine.write_text("#!/bin/sh\n")
-        engine.chmod(0o755)
-        env = self.env(SPECULAR_TLC_BACKEND="statehound")
-        result = self.run_wrapper(env, "sibling.log")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(seen.read_text().strip(), str(engine))
-
-        # An engine chosen by the user wins, and a binary with no engine next to it uses PATH.
-        own = self.env(SPECULAR_TLC_BACKEND="statehound", STATEHOUND_EVERYSTATE="/opt/es")
-        result = self.run_wrapper(own, "own.log")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(seen.read_text().strip(), "/opt/es")
-        (self.root / "lib/statehound").unlink()
-        result = self.run_wrapper(env, "path.log")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(seen.read_text().strip(), "")
 
     def test_preflight_selected_binary_cannot_fall_back_to_another_checker(self) -> None:
         pinned = self.root / "selected warpspec"

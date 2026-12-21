@@ -465,13 +465,15 @@ With `-C`, inspect the log even after a successful exit. WarpSpec can report one
 
 ### Statehound
 
-[Statehound](https://github.com/allthingssecurity/statehound) is an experimental backend for model checking and simulation (tested with 0.4.1). It takes TLC's command line and runs the Rust everystate engine, with guided hunters next to the exhaustive search. Put the `statehound` and `everystate` executables on `PATH` or in `lib/` under the [tool directory](#tool-and-data-directories). When `everystate` sits next to the selected `statehound`, Specular uses that one unless `STATEHOUND_EVERYSTATE` is set.
+[Statehound](https://github.com/allthingssecurity/statehound) is an experimental backend for model checking and simulation (requires 0.4.2 or later). It takes TLC's command line and runs the Rust everystate engine, with guided hunters next to the exhaustive search. Put the `statehound` and `everystate` executables on `PATH` or together in `lib/` under the [tool directory](#tool-and-data-directories). Statehound runs the `everystate` next to it, else the one on `PATH`; set `STATEHOUND_EVERYSTATE` to choose another.
 
 ```bash
 specular run mysys --artifact=/path/to/repo --checker=statehound
 ```
 
-As with WarpSpec, the run keeps its checker when resumed, implementation trace validation still uses TLC, and errors are reported without switching engines. `-m` and `-M` reserve their sum against the shared budget (1G each by default) and do not cap native memory use. Checkpoints default to off. Statehound does not support `-C` yet, and `-A` requires TLC.
+As with WarpSpec, the run keeps its checker when resumed, implementation trace validation still uses TLC, and errors are reported without switching engines. The checker version in `run.json` names the engine and its SHA-256, so CI does not reuse results after the engine changes.
+
+Each hunter is one more process, and Specular counts it as a worker: 1 hunter with one worker, else 2, or `STATEHOUND_HUNTERS` if set (`0` turns them off). With `-w auto` the hunters share the CPUs with the search, so the check still reserves one worker per CPU. With `-w N` the search uses N workers and the check reserves N plus the hunters. A check that writes a JSON trace (`-j`) or simulates (`-S`) runs no hunters. `-m` and `-M` reserve their sum against the shared budget (1G each by default) and do not cap native memory use. Statehound does not support `-C` or checkpoints (`-k` other than 0) yet, and `-A` requires TLC.
 
 ## Resuming a Run
 
